@@ -1,88 +1,44 @@
-name: Build Xenion APK
+name: Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, "m1-*"]
+  pull_request:
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout launcher repository
-        uses: actions/checkout@v4
-
-      - name: Unpack launcher source archive
-        run: |
-          unzip -q xenion-launcher-arcade-redesign.zip -d extracted
-          test -f extracted/xenion-launcher-build-94/gradlew
-
-      - name: Check private engine token
-        env:
-          ENGINE_ACCESS_TOKEN: ${{ secrets.ENGINE_ACCESS_TOKEN }}
-        run: |
-          if [ -z "$ENGINE_ACCESS_TOKEN" ]; then
-            echo "ENGINE_ACCESS_TOKEN is required: it must have read access to XenoORIGIN/aqualis-engine and its private submodules."
-            exit 1
-          fi
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - name: Fetch the game engine (private aqualis-engine submodule, shallow)
+        env: { ENGINE_READ_TOKEN: "${{ secrets.ENGINE_READ_TOKEN }}" }
+        run: tools/fetch-engine.sh
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+          # 25 builds the 26.3 client mod; 21 (listed last) stays the default for everything else
+          java-version: |
+            25
+            21
+      - uses: android-actions/setup-android@v3
         with:
+          # The default list asks for the old 'tools' package, which newer SDK tools no longer have
           packages: platform-tools
-
-      - name: Install Android SDK components
-        run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "ndk;27.3.13750724" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1"
-
-      - name: Fetch private Amethyst engine and nested submodules
-        uses: actions/checkout@v4
-        with:
-          repository: XenoORIGIN/aqualis-engine
-          token: ${{ secrets.ENGINE_ACCESS_TOKEN }}
-          path: extracted/xenion-launcher-build-94/third_party/amethyst
-          fetch-depth: 1
-          submodules: recursive
-
-      - name: Verify engine checkout
-        working-directory: extracted/xenion-launcher-build-94
-        run: |
-          test -f third_party/amethyst/app_pojavlauncher/src/main/AndroidManifest.xml
-          test -d third_party/amethyst/androidnsbypass
-
-      - name: Install Rust Android target
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup target add aarch64-linux-android --toolchain stable
-
+      - name: Install NDK
+        run: sdkmanager "ndk;27.3.13750724" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1"
+      # rustup comes with GitHub's Ubuntu runners; no third-party action in a job that holds the signing key
+      - name: Rust for Android
+        run: rustup toolchain install stable --profile minimal && rustup target add aarch64-linux-android --toolchain stable
       - name: Build debug APK
-        working-directory: extracted/xenion-launcher-build-94
-        run: |
-          chmod +x gradlew
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
-          test -d "$ANDROID_NDK_HOME"
-          ./gradlew --no-daemon assembleDebug --stacktrace
-
-      - name: Verify 16 KB alignment
-        working-directory: extracted/xenion-launcher-build-94
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
-          bash tools/check-16kb.sh app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
+        run: ./gradlew assembleDebug
+      - name: Check 16 KB alignment
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
+        run: tools/check-16kb.sh app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
         with:
           name: xenion-debug-apk
-          path: extracted/xenion-launcher-build-94/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          path: app/build/outputs/apk/debug/app-debug.apk

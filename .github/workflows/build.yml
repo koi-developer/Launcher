@@ -9,35 +9,42 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the game engine (private aqualis-engine submodule, shallow)
-        env: { ENGINE_READ_TOKEN: "${{ secrets.ENGINE_READ_TOKEN }}" }
-        run: tools/fetch-engine.sh
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          # 25 builds the 26.3 client mod; 21 (listed last) stays the default for everything else
           java-version: |
             25
             21
+
       - uses: android-actions/setup-android@v3
         with:
-          # The default list asks for the old 'tools' package, which newer SDK tools no longer have
           packages: platform-tools
+
       - name: Install NDK
-        run: sdkmanager "ndk;27.3.13750724" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1"
-      # rustup comes with GitHub's Ubuntu runners; no third-party action in a job that holds the signing key
+        run: |
+          sdkmanager "ndk;27.3.13750724" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1"
+
       - name: Rust for Android
-        run: rustup toolchain install stable --profile minimal && rustup target add aarch64-linux-android --toolchain stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android --toolchain stable
+
       - name: Build debug APK
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
-        run: ./gradlew assembleDebug
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724" ./gradlew assembleDebug
+
       - name: Check 16 KB alignment
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
-        run: tools/check-16kb.sh app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724" \
+            tools/check-16kb.sh app/build/outputs/apk/debug/app-debug.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: xenion-debug-apk

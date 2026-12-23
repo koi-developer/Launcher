@@ -10,6 +10,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: xenion-launcher-build-94
+
     steps:
       - uses: actions/checkout@v4
 
@@ -48,4 +52,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: xenion-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: xenion-launcher-build-94/app/build/outputs/apk/debug/app-debug.apk

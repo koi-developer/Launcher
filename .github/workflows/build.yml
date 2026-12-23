@@ -13,6 +13,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Extract launcher ZIP
+        run: |
+          ARCHIVE="xenion-launcher-no-env-vars.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            echo "::error::Source ZIP not found in repository root!"
+            exit 1
+          fi
+
+          rm -rf extracted-source
+          mkdir -p extracted-source
+
+          unzip -oq "$ARCHIVE" -d extracted-source
+
+          echo "Source extracted successfully."
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,38 +52,38 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup target add aarch64-linux-android --toolchain stable
 
-      - name: Build and Check APK
+      - name: Build APK
         run: |
-          WRAPPER="$(find . -type f -name gradlew \
-            -not -path '*/.git/*' \
+          ROOT="$PWD"
+
+          WRAPPER="$(find "$ROOT/extracted-source" \
+            -type f -name gradlew \
             -not -path '*/build/*' \
             -print -quit)"
 
           if [ -z "$WRAPPER" ]; then
-            echo "::error::Gradle wrapper not found!"
-            find . -maxdepth 5 -type f \
-              \( -name 'settings.gradle*' -o -name 'gradlew' \) -print
+            echo "::error::Gradle wrapper not found after extraction!"
+            find extracted-source -maxdepth 5 -type f -print
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$WRAPPER")"
 
-          echo "Gradle project: $PROJECT_DIR"
+          echo "Project directory: $PROJECT_DIR"
 
           chmod +x "$WRAPPER"
-
           cd "$PROJECT_DIR"
 
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724" \
             ./gradlew assembleDebug
 
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724" \
-            tools/check-16kb.sh app/build/outputs/apk/debug/app-debug.apk
+          bash tools/check-16kb.sh \
+            app/build/outputs/apk/debug/app-debug.apk
 
-          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$ROOT/artifacts"
 
           cp app/build/outputs/apk/debug/app-debug.apk \
-            "$GITHUB_WORKSPACE/artifacts/app-debug.apk"
+            "$ROOT/artifacts/app-debug.apk"
 
       - uses: actions/upload-artifact@v4
         with:
